@@ -5,7 +5,7 @@ edition = "2021"
 description = "Vanity address generator for the Yggdrasil network"
 authors = ["Alexander Averyanov <alex@averyan.ru>"]
 readme = "README.md"
-repository = "https://github.com/averyanalex/yggdrasil-vanity"
+repository = "https://github.com/sozidatel/yggdrasil-vanity"
 license = "BSD-2-Clause"
 
 [dependencies]

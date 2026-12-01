@@ -1,10 +1,14 @@
 # Yggdrasil Vanity
 
-Vanity address generator for the Yggdrasil network.
+Vanity address generator for the Yggdrasil network. This fork adds native
+Metal search on Apple Silicon and fixes OpenCL seed generation and IPv6
+address encoding. It is based on [AveryanAlex/yggdrasil-vanity](https://github.com/AveryanAlex/yggdrasil-vanity).
 
 ## Binary builds
 
-You can download binary builds for Windows and Linux in the [releases](https://github.com/averyanalex/yggdrasil-vanity/releases).
+Build this fork from source with `cargo build --release --locked`.
+Windows and Linux binaries for the original project are available in its
+[upstream releases](https://github.com/AveryanAlex/yggdrasil-vanity/releases).
 
 ## Basic usage (just search high addresses)
 
