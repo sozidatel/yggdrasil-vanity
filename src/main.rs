@@ -10,13 +10,20 @@ use handler::Matcher;
 mod cpu;
 mod gpu;
 mod handler;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod metal;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 pub struct Args {
-    /// Disable OpenCL
+    /// Search with the CPU
     #[arg(short = 'c', long, default_value_t = false)]
     disable_opencl: bool,
+
+    /// Search with the native Apple Silicon Metal backend
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[arg(long, conflicts_with_all = ["disable_opencl", "local_work_size", "global_work_size", "platform_idx", "device_idx"])]
+    metal: bool,
 
     /// Number of candidate keys per GPU batch
     #[arg(short, long, default_value_t = 1024 * 1024, value_parser = parse_batch)]
@@ -90,6 +97,14 @@ fn main_() {
         Mutex::new(f)
     });
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if args.metal {
+        if let Err(err) = metal::run_metal(&args, &regexes, compiled_regexes, &csv_file) {
+            eprintln!("Metal: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if !args.disable_opencl {
         if let Err(err) = run_opencl(&args, &regexes, compiled_regexes, &csv_file) {
             eprintln!("OpenCL: {err}");
