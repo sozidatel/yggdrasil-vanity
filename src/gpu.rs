@@ -8,10 +8,10 @@ use std::time;
 
 use chrono::SecondsFormat;
 use chrono::Utc;
-use ocl::builders::DeviceSpecifier;
 use ocl::builders::ProgramBuilder;
 use ocl::flags::MemFlags;
 use ocl::Buffer;
+use ocl::Device;
 use ocl::Platform;
 use ocl::ProQue;
 use ocl::Result;
@@ -56,14 +56,26 @@ impl Gpu {
             )
             .into());
         }
+        let platform = platforms[opts.platform_idx];
+        let devices = Device::list_all(platform)?;
+        let device = *devices.get(opts.device_idx).ok_or_else(|| {
+            format!(
+                "OpenCL device {} unavailable ({} devices on this platform)",
+                opts.device_idx,
+                devices.len()
+            )
+        })?;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if device.vendor()? == "Apple" && device.name()?.starts_with("Apple M") {
+            prog_bldr.cmplr_def("YGG_BATCH_INVERSION", 1);
+        }
         let pro_que = ProQue::builder()
             .prog_bldr(prog_bldr)
-            .platform(platforms[opts.platform_idx])
-            .device(DeviceSpecifier::Indices(vec![opts.device_idx]))
+            .platform(platform)
+            .device(device)
             .dims(32 * opts.threads)
             .build()?;
 
-        let device = pro_que.device();
         eprintln!("Initializing GPU {} {}", device.vendor()?, device.name()?);
 
         let results = pro_que
@@ -240,7 +252,8 @@ fn gen_random_seeds(seeds: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::gen_random_seeds;
+    use super::{gen_random_seeds, Gpu, GpuOptions};
+    use ed25519_dalek::SigningKey;
 
     #[test]
     fn fills_seeds_in_incomplete_chunks() {
@@ -248,6 +261,33 @@ mod tests {
             let mut seeds = vec![0; batch * 32];
             gen_random_seeds(&mut seeds);
             assert!(seeds.chunks_exact(32).all(|seed| seed != [0; 32]));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an OpenCL device"]
+    fn opencl_partial_batch_matches_cpu() {
+        let threads = 37;
+        let mut gpu = Gpu::new(GpuOptions {
+            platform_idx: 0,
+            device_idx: 0,
+            threads,
+            local_work_size: None,
+        })
+        .unwrap();
+        let mut seeds = vec![0; threads * 32];
+        gen_random_seeds(&mut seeds);
+        let mut keys = vec![0; seeds.len()];
+        gpu.write_seeds(&seeds).unwrap();
+        gpu.compute().unwrap();
+        gpu.read_keys(&mut keys).unwrap();
+        for (seed, key) in seeds.chunks_exact(32).zip(keys.chunks_exact(32)) {
+            assert_eq!(
+                SigningKey::from_bytes(seed.try_into().unwrap())
+                    .verifying_key()
+                    .as_bytes(),
+                key
+            );
         }
     }
 }

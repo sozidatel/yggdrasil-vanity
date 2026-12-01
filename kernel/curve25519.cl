@@ -1317,10 +1317,9 @@ curve25519_pow_two252m3(__private bignum25519 two252m3, __private const bignum25
 */
 
 static void
-ge25519_pack(unsigned char r[32], __private const ge25519 *p) {
-	bignum25519 tx, ty, zi;
+ge25519_pack(unsigned char r[32], __private const ge25519 *p, const bignum25519 zi) {
+	bignum25519 tx, ty;
 	unsigned char parity[32];
-	curve25519_recip(zi, p->z);
 	curve25519_mul(tx, p->x, zi);
 	curve25519_mul(ty, p->y, zi);
 	curve25519_contract(r, ty);
