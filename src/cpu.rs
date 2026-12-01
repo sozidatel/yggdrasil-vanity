@@ -49,7 +49,8 @@ pub fn run_cpu(
     rayon::iter::repeat(()).for_each(|_| {
         let mut rng = rand::thread_rng();
 
-        for _ in 0..64 * 1024 {
+        const BATCH: u64 = 1024;
+        for _ in 0..BATCH {
             let mut seed = [0u8; 32];
             rng.fill_bytes(&mut seed);
 
@@ -66,7 +67,7 @@ pub fn run_cpu(
             );
         }
 
-        generated.fetch_add(64 * 1024, Ordering::AcqRel);
+        generated.fetch_add(BATCH, Ordering::Relaxed);
     });
 
     stats_thread.join().unwrap();

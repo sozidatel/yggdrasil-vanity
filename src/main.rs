@@ -16,16 +16,16 @@ pub struct Args {
     #[arg(short = 'c', long, default_value_t = false)]
     disable_opencl: bool,
 
-    /// OpenCL thread count
-    #[arg(short, long, default_value_t = 1024 * 1024)]
+    /// Number of candidate keys per GPU batch
+    #[arg(short, long, default_value_t = 1024 * 1024, value_parser = parse_batch)]
     threads: usize,
 
     /// OpenCL local work size
     #[arg(short, long)]
     local_work_size: Option<usize>,
 
-    /// OpenCL global work size
-    #[arg(short, long)]
+    /// Override the OpenCL batch size (including its buffers)
+    #[arg(short, long, value_parser = parse_batch)]
     global_work_size: Option<usize>,
 
     /// OpenCL platform index
@@ -41,12 +41,20 @@ pub struct Args {
     regexes: Option<Vec<String>>,
 
     /// Log hashrate every N seconds
-    #[arg(short = 'i', long, default_value_t = 10)]
+    #[arg(short = 'i', long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
     log_interval: u64,
 
     /// CSV file to write results to
     #[arg(short = 'f', long)]
     csv_file: Option<String>,
+}
+
+fn parse_batch(s: &str) -> Result<usize, String> {
+    let n: usize = s.parse().map_err(|_| "expected a positive batch size")?;
+    if n == 0 || n > isize::MAX as usize / 32 {
+        return Err("batch size is out of range".into());
+    }
+    Ok(n)
 }
 
 fn main() {
@@ -81,7 +89,10 @@ fn main_() {
     });
 
     if !args.disable_opencl {
-        run_opencl(&args, &regexes, compiled_regexes, &csv_file)
+        if let Err(err) = run_opencl(&args, &regexes, compiled_regexes, &csv_file) {
+            eprintln!("OpenCL: {err}");
+            std::process::exit(1);
+        }
     } else {
         run_cpu(&args, &regexes, compiled_regexes, &csv_file)
     }

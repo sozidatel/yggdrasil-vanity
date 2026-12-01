@@ -28,7 +28,6 @@ struct GpuOptions {
     pub device_idx: usize,
     pub threads: usize,
     pub local_work_size: Option<usize>,
-    pub global_work_size: Option<usize>,
 }
 
 struct Gpu {
@@ -86,9 +85,6 @@ impl Gpu {
             if let Some(local_work_size) = opts.local_work_size {
                 kernel_builder.local_work_size(local_work_size);
             }
-            if let Some(global_work_size) = opts.global_work_size {
-                kernel_builder.global_work_size(global_work_size);
-            }
             kernel_builder.build()?
         };
 
@@ -122,19 +118,24 @@ pub fn run_opencl(
     regexes: &[String],
     compiled_regexes: Vec<Regex>,
     csv_file: &Option<Mutex<fs::File>>,
-) {
-    let pubkeys = Arc::new(Mutex::new(vec![0; 32 * args.threads]));
-    let next_seeds = Arc::new(Mutex::new(vec![0; 32 * args.threads]));
-    let current_seeds = Arc::new(Mutex::new(vec![0; 32 * args.threads]));
-
+) -> Result<()> {
+    let threads = args.global_work_size.unwrap_or(args.threads);
+    if let Some(local) = args.local_work_size {
+        if threads.checked_rem(local) != Some(0) {
+            return Err(
+                "OpenCL local work size must be a positive divisor of the batch size".into(),
+            );
+        }
+    }
     let mut gpu = Gpu::new(GpuOptions {
         platform_idx: args.platform_idx,
         device_idx: args.device_idx,
-        threads: args.threads,
+        threads,
         local_work_size: args.local_work_size,
-        global_work_size: args.global_work_size,
-    })
-    .unwrap();
+    })?;
+    let pubkeys = Arc::new(Mutex::new(vec![0; 32 * threads]));
+    let next_seeds = Arc::new(Mutex::new(vec![0; 32 * threads]));
+    let current_seeds = Arc::new(Mutex::new(vec![0; 32 * threads]));
 
     let (start_write_compute_tx, start_write_compute_rx) = mpsc::channel::<()>();
     let (seeds_wrote_tx, seeds_wrote_rx) = mpsc::channel::<()>();
@@ -181,6 +182,7 @@ pub fn run_opencl(
                 &max_leading_zeros,
                 csv_file,
             );
+            iters += threads as u64;
         }
         start_keys_read_tx.send(()).unwrap();
 
@@ -191,7 +193,6 @@ pub fn run_opencl(
             &mut *next_seeds.lock().unwrap(),
         );
 
-        iters += args.threads as u64;
         let elapsed = start.elapsed();
         if !first_run && elapsed.as_secs() >= args.log_interval {
             let hashrate = iters as f64 / elapsed.as_secs_f64() / 1_000_000.0;
