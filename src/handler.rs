@@ -3,6 +3,7 @@ use ed25519_dalek::SigningKey;
 use hex::ToHex;
 use regex::Regex;
 
+use std::borrow::Cow;
 use std::fs;
 use std::io::Write;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -59,16 +60,25 @@ pub fn handle_keypair(
                 }
 
                 if let Some(csv_file) = csv_file {
+                    let regex_field = csv_field(re_src);
                     let mut csv_file = csv_file.lock().unwrap();
                     writeln!(
                         csv_file,
-                        "{},{str_addr},{leading_zeros},{re_src},{privkey_str}",
+                        "{},{str_addr},{leading_zeros},{regex_field},{privkey_str}",
                         Utc::now().timestamp()
                     )
                     .unwrap();
                 }
             }
         }
+    }
+}
+
+fn csv_field(value: &str) -> Cow<'_, str> {
+    if value.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", value.replace('"', "\"\"")).into()
+    } else {
+        value.into()
     }
 }
 
@@ -100,7 +110,15 @@ fn address_for_pubkey(pk: &[u8], zeros: usize) -> std::net::Ipv6Addr {
 mod tests {
     use std::str::FromStr;
 
-    use super::{address_for_pubkey, leading_zeros_of_pubkey};
+    use super::{address_for_pubkey, csv_field, leading_zeros_of_pubkey};
+
+    #[test]
+    fn regexes_stay_in_one_csv_field() {
+        assert_eq!(csv_field("abcd"), "abcd");
+        assert_eq!(csv_field("a{0,2}"), "\"a{0,2}\"");
+        assert_eq!(csv_field("a\"b"), "\"a\"\"b\"");
+        assert_eq!(csv_field("a\r\nb"), "\"a\r\nb\"");
+    }
 
     #[test]
     fn test_address_for_pubkey() {

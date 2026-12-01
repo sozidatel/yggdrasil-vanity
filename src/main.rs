@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{fs, io::Write, sync::Mutex};
 
 use clap::Parser;
@@ -76,11 +78,11 @@ fn main_() {
     let compiled_regexes: Vec<_> = regexes.iter().map(|r| Regex::new(r).unwrap()).collect();
 
     let csv_file = args.csv_file.clone().map(|path| {
-        let mut f = fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(path)
-            .unwrap();
+        let mut options = fs::OpenOptions::new();
+        options.append(true).create(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut f = options.open(path).unwrap();
         if f.metadata().unwrap().len() == 0 {
             f.write_all("timestamp,address,height,regex,privatekey\n".as_bytes())
                 .unwrap();
