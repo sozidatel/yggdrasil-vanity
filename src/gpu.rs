@@ -17,9 +17,8 @@ use ocl::ProQue;
 use ocl::Result;
 use rand::RngCore;
 use rayon::prelude::*;
-use regex::Regex;
 
-use crate::handler::handle_keypair;
+use crate::handler::{handle_keypair, Matcher};
 use crate::Args;
 
 #[derive(Clone, Copy)]
@@ -116,7 +115,7 @@ impl Gpu {
 pub fn run_opencl(
     args: &Args,
     regexes: &[String],
-    compiled_regexes: Vec<Regex>,
+    compiled_regexes: Vec<Matcher>,
     csv_file: &Option<Mutex<fs::File>>,
 ) -> Result<()> {
     let threads = args.global_work_size.unwrap_or(args.threads);
@@ -214,7 +213,7 @@ fn handle_keypairs(
     seeds: &[u8],
     pubkeys: &[u8],
     regex_sources: &[String],
-    regexes: &[Regex],
+    regexes: &[Matcher],
     max_leading_zeros: &[AtomicU8],
     csv_file: &Option<Mutex<fs::File>>,
 ) {

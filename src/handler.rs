@@ -6,21 +6,61 @@ use regex::Regex;
 use std::borrow::Cow;
 use std::fs;
 use std::io::Write;
+use std::net::Ipv6Addr;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
+
+pub struct Matcher {
+    regex: Regex,
+    pub(crate) first_hextet: Option<u16>,
+}
+
+impl Matcher {
+    pub fn new(pattern: &str) -> Result<Self, regex::Error> {
+        let literal_groups = pattern
+            .split(':')
+            .all(|group| group.len() == 4 && group.bytes().all(|b| b.is_ascii_hexdigit()));
+        let first_hextet = if literal_groups {
+            u16::from_str_radix(&pattern[..4], 16).ok()
+        } else {
+            None
+        };
+        Ok(Self {
+            regex: Regex::new(pattern)?,
+            first_hextet,
+        })
+    }
+
+    fn matching_text<'a>(
+        &self,
+        address: &Ipv6Addr,
+        text: &'a mut Option<String>,
+    ) -> Option<&'a str> {
+        // A run of four hex digits in the printed address must fill an entire hextet.
+        if self
+            .first_hextet
+            .is_some_and(|word| !address.segments().contains(&word))
+        {
+            return None;
+        }
+        let text = text.get_or_insert_with(|| address.to_string());
+        self.regex.is_match(text).then_some(text.as_str())
+    }
+}
 
 pub fn handle_keypair(
     seed: &[u8],
     pk: &[u8],
     regex_sources: &[String],
-    regexes: &[Regex],
+    regexes: &[Matcher],
     max_leading_zeros: &[AtomicU8],
     csv_file: &Option<Mutex<fs::File>>,
 ) {
     let zeros = leading_zeros_of_pubkey(pk);
     let leading_zeros = zeros as u8;
 
-    let mut str_addr = None;
+    let mut address = None;
+    let mut text = None;
 
     for ((re, mlz), re_src) in regexes
         .iter()
@@ -28,12 +68,11 @@ pub fn handle_keypair(
         .zip(regex_sources.iter())
     {
         if mlz.load(Ordering::Relaxed) <= leading_zeros {
-            let str_addr =
-                str_addr.get_or_insert_with(|| address_for_pubkey(pk, zeros).to_string());
-
-            if re.is_match(str_addr)
-                && mlz.fetch_max(leading_zeros, Ordering::SeqCst) <= leading_zeros
-            {
+            let addr = address.get_or_insert_with(|| address_for_pubkey(pk, zeros));
+            let Some(str_addr) = re.matching_text(addr, &mut text) else {
+                continue;
+            };
+            if mlz.fetch_max(leading_zeros, Ordering::SeqCst) <= leading_zeros {
                 {
                     let mut fixed_seed = [0; 32];
                     fixed_seed.copy_from_slice(seed);
@@ -110,7 +149,43 @@ fn address_for_pubkey(pk: &[u8], zeros: usize) -> std::net::Ipv6Addr {
 mod tests {
     use std::str::FromStr;
 
-    use super::{address_for_pubkey, csv_field, leading_zeros_of_pubkey};
+    use super::{address_for_pubkey, csv_field, leading_zeros_of_pubkey, Matcher};
+
+    #[test]
+    fn literal_hextet_filter_preserves_regex_matches() {
+        for pattern in [
+            "dead:beef",
+            "1234",
+            "0abc",
+            "DEAD",
+            "dead:beef|cafe",
+            "^2..:",
+            "",
+        ] {
+            let matcher = Matcher::new(pattern).unwrap();
+            for input in [
+                "200::dead:beef",
+                "200:dead:0:0:beef::",
+                "200:abc::cafe:1234",
+                "200:1:2:3:4:5:dead:beef",
+                "::ffff:18.52.0.1",
+            ] {
+                let address = input.parse().unwrap();
+                let mut text = None;
+                assert_eq!(
+                    matcher.matching_text(&address, &mut text).is_some(),
+                    matcher.regex.is_match(&address.to_string()),
+                    "{pattern} on {address}"
+                );
+            }
+        }
+        let mut text = None;
+        assert!(Matcher::new("dead:beef")
+            .unwrap()
+            .matching_text(&"200::cafe".parse().unwrap(), &mut text)
+            .is_none());
+        assert!(text.is_none());
+    }
 
     #[test]
     fn regexes_stay_in_one_csv_field() {

@@ -5,7 +5,7 @@ use std::{fs, io::Write, sync::Mutex};
 use clap::Parser;
 use cpu::run_cpu;
 use gpu::run_opencl;
-use regex::Regex;
+use handler::Matcher;
 
 mod cpu;
 mod gpu;
@@ -75,7 +75,7 @@ fn main_() {
         Some(r) => r,
         None => vec![String::from("")],
     };
-    let compiled_regexes: Vec<_> = regexes.iter().map(|r| Regex::new(r).unwrap()).collect();
+    let compiled_regexes: Vec<_> = regexes.iter().map(|r| Matcher::new(r).unwrap()).collect();
 
     let csv_file = args.csv_file.clone().map(|path| {
         let mut options = fs::OpenOptions::new();

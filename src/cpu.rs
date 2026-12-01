@@ -10,14 +10,16 @@ use std::{
 use chrono::{SecondsFormat, Utc};
 use rand::RngCore;
 use rayon::prelude::*;
-use regex::Regex;
 
-use crate::{handler::handle_keypair, Args};
+use crate::{
+    handler::{handle_keypair, Matcher},
+    Args,
+};
 
 pub fn run_cpu(
     args: &Args,
     regexes: &[String],
-    compiled_regexes: Vec<Regex>,
+    compiled_regexes: Vec<Matcher>,
     csv_file: &Option<Mutex<fs::File>>,
 ) {
     let generated = Arc::new(AtomicU64::new(0));
